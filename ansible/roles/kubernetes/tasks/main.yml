@@ -1,0 +1,169 @@
+---
+- name: Create RKE2 configuration and manifest directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/rancher/rke2
+    - /var/lib/rancher/rke2/server/manifests
+    - "{{ etcd_remote_backup_dir }}"
+
+- name: Configure RKE2 server on control-plane nodes
+  when: "'site_a_control_plane' in group_names or 'site_b_control_plane' in group_names"
+  block:
+    - name: Render RKE2 server config.yaml
+      ansible.builtin.template:
+        src: rke2-server-config.yaml.j2
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+      notify: Restart rke2-server
+
+    - name: Deploy kube-vip RBAC manifest on primary control-plane
+      ansible.builtin.template:
+        src: kube-vip-rbac.yaml.j2
+        dest: /var/lib/rancher/rke2/server/manifests/kube-vip-rbac.yaml
+        mode: "0644"
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Deploy kube-vip DaemonSet manifest on control-plane nodes
+      ansible.builtin.template:
+        src: kube-vip.yaml.j2
+        dest: /var/lib/rancher/rke2/server/manifests/kube-vip.yaml
+        mode: "0644"
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Install RKE2 server binary
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -sfL https://get.rke2.io | INSTALL_RKE2_VERSION="{{ rke2_version }}" INSTALL_RKE2_TYPE="server" sh -
+      args:
+        creates: /usr/local/bin/rke2
+        executable: /bin/bash
+
+    - name: Enable and start rke2-server on primary control-plane
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Wait for primary control-plane supervisor port 9345
+      ansible.builtin.wait_for:
+        host: "{{ k8s_primary_cp_ip }}"
+        port: 9345
+        timeout: 300
+      when: inventory_hostname != k8s_primary_cp_host
+
+    - name: Enable and start rke2-server on secondary control-plane nodes
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+      when: inventory_hostname != k8s_primary_cp_host
+
+    - name: Wait for site Kubernetes API VIP to respond on 6443
+      ansible.builtin.wait_for:
+        host: "{{ k8s_api_vip }}"
+        port: 6443
+        timeout: 300
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Fetch kubeconfig from primary control-plane to controller
+      ansible.builtin.fetch:
+        src: /etc/rancher/rke2/rke2.yaml
+        dest: "{{ playbook_dir }}/../.kube/raw-{{ site_name }}.yaml"
+        flat: true
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Rewrite kubeconfig server endpoint to site API VIP
+      delegate_to: localhost
+      become: false
+      ansible.builtin.replace:
+        path: "{{ playbook_dir }}/../.kube/raw-{{ site_name }}.yaml"
+        regexp: 'https://127\.0\.0\.1:6443'
+        replace: "https://{{ k8s_api_vip }}:6443"
+      when: inventory_hostname == k8s_primary_cp_host
+
+    - name: Generate internal etcd cross-site sync SSH keypair on controller
+      delegate_to: localhost
+      become: false
+      run_once: true
+      ansible.builtin.command:
+        cmd: ssh-keygen -t ed25519 -N "" -f "{{ playbook_dir }}/../.kube/id_etcd_sync" -C "etcd-sync@sna.local"
+        creates: "{{ playbook_dir }}/../.kube/id_etcd_sync"
+
+    - name: Ensure /home/hp/.ssh directory exists on control-plane nodes
+      ansible.builtin.file:
+        path: /home/hp/.ssh
+        state: directory
+        owner: hp
+        group: hp
+        mode: "0700"
+
+    - name: Install etcd cross-site sync private key on control-plane nodes
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../.kube/id_etcd_sync"
+        dest: /home/hp/.ssh/id_etcd_sync
+        owner: hp
+        group: hp
+        mode: "0600"
+
+    - name: Authorize etcd cross-site sync public key on control-plane nodes
+      ansible.posix.authorized_key:
+        user: hp
+        state: present
+        key: "{{ lookup('file', playbook_dir + '/../.kube/id_etcd_sync.pub') }}"
+
+    - name: Install etcd cross-site snapshot sync script
+      ansible.builtin.template:
+        src: etcd-snapshot-sync.sh.j2
+        dest: /usr/local/bin/etcd-snapshot-sync.sh
+        mode: "0755"
+
+    - name: Install etcd snapshot sync systemd unit and timer
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "/etc/systemd/system/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: "etcd-snapshot-sync.service.j2", dest: "etcd-snapshot-sync.service" }
+        - { src: "etcd-snapshot-sync.timer.j2", dest: "etcd-snapshot-sync.timer" }
+      notify: Reload systemd daemon
+
+    - name: Enable and start etcd-snapshot-sync timer
+      ansible.builtin.systemd:
+        name: etcd-snapshot-sync.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+- name: Configure RKE2 agent on worker nodes
+  when: "'site_a_workers' in group_names or 'site_b_workers' in group_names"
+  block:
+    - name: Wait for site API VIP supervisor port 9345
+      ansible.builtin.wait_for:
+        host: "{{ k8s_api_vip }}"
+        port: 9345
+        timeout: 300
+
+    - name: Render RKE2 agent config.yaml
+      ansible.builtin.template:
+        src: rke2-agent-config.yaml.j2
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+      notify: Restart rke2-agent
+
+    - name: Install RKE2 agent binary
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -sfL https://get.rke2.io | INSTALL_RKE2_VERSION="{{ rke2_version }}" INSTALL_RKE2_TYPE="agent" sh -
+      args:
+        creates: /usr/local/bin/rke2
+        executable: /bin/bash
+
+    - name: Enable and start rke2-agent
+      ansible.builtin.systemd:
+        name: rke2-agent
+        enabled: true
+        state: started

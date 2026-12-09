@@ -1,0 +1,45 @@
+---
+- name: Install WireGuard and nftables packages
+  ansible.builtin.apt:
+    name:
+      - wireguard
+      - wireguard-tools
+      - nftables
+      - tcpdump
+    state: present
+    update_cache: true
+
+- name: Enable IPv4 forwarding on routers
+  ansible.builtin.template:
+    src: 99-router-forward.conf.j2
+    dest: /etc/sysctl.d/99-router-forward.conf
+    mode: "0644"
+  notify: Reload router sysctl
+
+- name: Deploy WireGuard wg0 configuration
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    mode: "0600"
+    owner: root
+    group: root
+  notify: Restart wg0
+
+- name: Enable and start wg-quick@wg0 service
+  ansible.builtin.systemd:
+    name: wg-quick@wg0
+    enabled: true
+    state: started
+
+- name: Deploy nftables NAT and site-to-site firewall rules
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0644"
+  notify: Reload nftables
+
+- name: Enable and start nftables service
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started

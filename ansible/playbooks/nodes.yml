@@ -1,0 +1,6 @@
+---
+- name: Apply baseline OS hardening and kernel sysctls to Kubernetes nodes
+  hosts: k8s_clusters
+  become: true
+  roles:
+    - common

@@ -1,0 +1,9 @@
+---
+- name: Bootstrap Site A and Site B RKE2 Kubernetes clusters
+  hosts: k8s_clusters
+  become: true
+  serial: 1
+  vars_files:
+    - ../inventory/group_vars/secrets.yml
+  roles:
+    - kubernetes

@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ip protocol icmp accept
+    tcp dport 22 accept
+    udp dport {{ wireguard_port }} accept
+    iifname "{{ lan_interface }}" accept
+    iifname "{{ mgmt_interface }}" accept
+    iifname "wg0" accept
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    iifname "{{ lan_interface }}" oifname "{{ wan_interface }}" accept
+    iifname "{{ lan_interface }}" oifname "wg0" accept
+    iifname "wg0" oifname "{{ lan_interface }}" accept
+  }
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+  }
+}
+
+table ip nat {
+  chain postrouting {
+    type nat hook postrouting priority 100; policy accept;
+    oifname "{{ wan_interface }}" masquerade
+  }
+}

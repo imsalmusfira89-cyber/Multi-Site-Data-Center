@@ -1,0 +1,22 @@
+[Interface]
+{% if inventory_hostname in groups['site_a_routers'] %}
+Address = {{ site_a_wg_ip }}
+PrivateKey = {{ vault_site_a_wg_private_key }}
+ListenPort = {{ wireguard_port }}
+
+[Peer]
+PublicKey = {{ vault_site_b_wg_public_key }}
+Endpoint = {{ site_b_router_endpoint_ip }}:{{ wireguard_port }}
+AllowedIPs = {{ site_b_cidr }}, 172.31.0.2/32
+PersistentKeepalive = 15
+{% else %}
+Address = {{ site_b_wg_ip }}
+PrivateKey = {{ vault_site_b_wg_private_key }}
+ListenPort = {{ wireguard_port }}
+
+[Peer]
+PublicKey = {{ vault_site_a_wg_public_key }}
+Endpoint = {{ site_a_router_endpoint_ip }}:{{ wireguard_port }}
+AllowedIPs = {{ site_a_cidr }}, 172.31.0.1/32
+PersistentKeepalive = 15
+{% endif %}

@@ -1,0 +1,11 @@
+---
+site_name: "site-b"
+cluster_cidr: "10.44.0.0/16"
+service_cidr: "10.45.0.0/16"
+cluster_dns: "10.45.0.10"
+k8s_api_vip: "10.20.0.10"
+k8s_vip_interface: "eth0"
+k8s_primary_cp_host: "site-b-cp-01"
+k8s_primary_cp_ip: "10.20.0.11"
+rke2_cluster_token: "{{ vault_site_b_rke2_token }}"
+peer_etcd_sync_host: "192.168.100.111"

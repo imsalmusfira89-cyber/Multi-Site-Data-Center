@@ -1,0 +1,7 @@
+---
+lb_vrrp_vip: "192.168.100.10"
+lb_vrrp_interface: "eth0"
+lb_vrrp_router_id: 51
+lb_site_a_ingress_ip: "10.10.0.50"
+lb_site_b_ingress_ip: "10.20.0.50"
+lb_active_site_file: "/etc/haproxy/active-site"

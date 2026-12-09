@@ -1,0 +1,4 @@
+---
+lan_interface: "eth0"
+mgmt_interface: "eth1"
+wan_interface: "eth2"

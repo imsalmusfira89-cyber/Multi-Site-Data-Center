@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sna-platform-ingress
+  namespace: sna-platform
+  annotations:
+    cert-manager.io/cluster-issuer: sna-ca-issuer
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dr.sna.local
+      secretName: sna-platform-tls
+  rules:
+    - host: dr.sna.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: sna-backend
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sna-frontend
+                port:
+                  number: 8080

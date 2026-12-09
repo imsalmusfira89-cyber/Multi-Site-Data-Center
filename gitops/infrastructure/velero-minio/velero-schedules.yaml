@@ -1,0 +1,55 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: platform-hourly-backup
+  namespace: velero
+spec:
+  schedule: "0 * * * *"
+  template:
+    includedNamespaces:
+      - sna-platform
+      - database
+    ttl: 168h0m0s
+    snapshotVolumes: false
+    defaultVolumesToFsBackup: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: minio-cross-site-mirror
+  namespace: backup-system
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: mc-mirror
+              image: minio/mc:RELEASE.2024-09-16T17-43-14Z
+              env:
+                - name: MINIO_ROOT_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: minio-credentials
+                      key: root-user
+                - name: MINIO_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: minio-credentials
+                      key: root-password
+                - name: PEER_MINIO_ENDPOINT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: backup-peer-config
+                      key: peer-minio-url
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  mc alias set src http://minio.backup-system.svc.cluster.local:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  mc alias set dst "$PEER_MINIO_ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  mc mirror --overwrite --remove src/velero-backups dst/velero-backups
+                  mc mirror --overwrite src/cnpg-wal dst/cnpg-wal

@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../apps/base/core-addons.yaml
+  - ../../infrastructure/metallb
+  - ../../infrastructure/cert-manager/issuers.yaml
+  - ../../infrastructure/monitoring/alerts.yaml
+  - ../../infrastructure/velero-minio/minio-secret.yaml
+  - ../../infrastructure/velero-minio/minio.yaml
+  - ../../infrastructure/velero-minio/velero-schedules.yaml
+  - ../../infrastructure/cnpg/cnpg-secrets.yaml
+  - ../../infrastructure/cnpg/site-b-replica.yaml
+  - ../../apps/platform
+
+patches:
+  - target:
+      kind: IPAddressPool
+      name: site-pool
+    patch: |-
+      - op: replace
+        path: /spec/addresses/0
+        value: 10.20.0.50-10.20.0.69
+  - target:
+      kind: ConfigMap
+      name: sna-backend-config
+    patch: |-
+      - op: replace
+        path: /data/SITE_NAME
+        value: site-b
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-peer-config
+  namespace: backup-system
+data:
+  peer-minio-url: "http://10.10.0.51:9000"

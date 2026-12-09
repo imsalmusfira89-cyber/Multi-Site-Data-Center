@@ -1,0 +1,23 @@
+---
+ntp_servers:
+  - 0.pool.ntp.org
+  - 1.pool.ntp.org
+  - time.cloudflare.com
+
+rke2_version: "v1.30.5+rke2r1"
+kube_vip_version: "v0.8.2"
+
+site_a_cidr: "10.10.0.0/24"
+site_b_cidr: "10.20.0.0/24"
+mgmt_cidr: "192.168.100.0/24"
+
+wireguard_port: 51820
+wireguard_subnet: "172.31.0.0/30"
+site_a_wg_ip: "172.31.0.1/30"
+site_b_wg_ip: "172.31.0.2/30"
+site_a_router_endpoint_ip: "192.168.100.11"
+site_b_router_endpoint_ip: "192.168.100.12"
+
+etcd_snapshot_dir: "/var/lib/rancher/rke2/server/db/snapshots"
+etcd_remote_backup_dir: "/var/backups/etcd-remote"
+etcd_snapshot_cron_schedule: "*-*-* *:00/15:00"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Create RKE2 etcd snapshot and sync to peer DR site
+After=rke2-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/etcd-snapshot-sync.sh

@@ -1,0 +1,9 @@
+---
+- name: Configure HAProxy and keepalived failover load balancer
+  hosts: load_balancers
+  become: true
+  vars_files:
+    - ../inventory/group_vars/secrets.yml
+  roles:
+    - common
+    - loadbalancer

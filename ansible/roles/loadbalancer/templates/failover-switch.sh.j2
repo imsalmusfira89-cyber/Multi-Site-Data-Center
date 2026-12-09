@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TARGET_SITE="${1:-}"
+CFG="/etc/haproxy/haproxy.cfg"
+STATE_FILE="{{ lb_active_site_file }}"
+
+if [[ "$TARGET_SITE" != "site-a" && "$TARGET_SITE" != "site-b" ]]; then
+  echo "Usage: $0 <site-a|site-b>" >&2
+  exit 1
+fi
+
+if [[ "$TARGET_SITE" == "site-b" ]]; then
+  sed -i 's/server site-a-ingress {{ lb_site_a_ingress_ip }}:443 check inter 3s fall 2 rise 2$/server site-a-ingress {{ lb_site_a_ingress_ip }}:443 check inter 3s fall 2 rise 2 backup/' "$CFG"
+  sed -i 's/server site-b-ingress {{ lb_site_b_ingress_ip }}:443 check inter 3s fall 2 rise 2 backup$/server site-b-ingress {{ lb_site_b_ingress_ip }}:443 check inter 3s fall 2 rise 2/' "$CFG"
+  sed -i 's/server site-a-ingress {{ lb_site_a_ingress_ip }}:80 check inter 3s fall 2 rise 2$/server site-a-ingress {{ lb_site_a_ingress_ip }}:80 check inter 3s fall 2 rise 2 backup/' "$CFG"
+  sed -i 's/server site-b-ingress {{ lb_site_b_ingress_ip }}:80 check inter 3s fall 2 rise 2 backup$/server site-b-ingress {{ lb_site_b_ingress_ip }}:80 check inter 3s fall 2 rise 2/' "$CFG"
+else
+  sed -i 's/server site-a-ingress {{ lb_site_a_ingress_ip }}:443 check inter 3s fall 2 rise 2 backup$/server site-a-ingress {{ lb_site_a_ingress_ip }}:443 check inter 3s fall 2 rise 2/' "$CFG"
+  sed -i 's/server site-b-ingress {{ lb_site_b_ingress_ip }}:443 check inter 3s fall 2 rise 2$/server site-b-ingress {{ lb_site_b_ingress_ip }}:443 check inter 3s fall 2 rise 2 backup/' "$CFG"
+  sed -i 's/server site-a-ingress {{ lb_site_a_ingress_ip }}:80 check inter 3s fall 2 rise 2 backup$/server site-a-ingress {{ lb_site_a_ingress_ip }}:80 check inter 3s fall 2 rise 2/' "$CFG"
+  sed -i 's/server site-b-ingress {{ lb_site_b_ingress_ip }}:80 check inter 3s fall 2 rise 2$/server site-b-ingress {{ lb_site_b_ingress_ip }}:80 check inter 3s fall 2 rise 2 backup/' "$CFG"
+fi
+
+haproxy -c -f "$CFG"
+systemctl reload haproxy
+echo "$TARGET_SITE" > "$STATE_FILE"
+echo "Active DR target switched to $TARGET_SITE"

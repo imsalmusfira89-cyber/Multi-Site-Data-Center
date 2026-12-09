@@ -1,0 +1,14 @@
+---
+- name: Reload router sysctl
+  ansible.builtin.command: sysctl --system
+  changed_when: false
+
+- name: Restart wg0
+  ansible.builtin.systemd:
+    name: wg-quick@wg0
+    state: restarted
+
+- name: Reload nftables
+  ansible.builtin.systemd:
+    name: nftables
+    state: reloaded

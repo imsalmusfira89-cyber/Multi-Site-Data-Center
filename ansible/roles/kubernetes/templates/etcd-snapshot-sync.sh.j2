@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SNAPSHOT_DIR="{{ etcd_snapshot_dir }}"
+PEER_HOST="{{ peer_etcd_sync_host }}"
+REMOTE_DIR="{{ etcd_remote_backup_dir }}/{{ site_name }}"
+SYNC_KEY="/home/hp/.ssh/id_etcd_sync"
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+
+if command -v rke2 >/dev/null 2>&1; then
+  rke2 etcd-snapshot save --name "scheduled-${STAMP}" >/dev/null
+fi
+
+if [ -d "$SNAPSHOT_DIR" ]; then
+  ssh -i "$SYNC_KEY" -o BatchMode=yes -o StrictHostKeyChecking=no "hp@${PEER_HOST}" "mkdir -p '${REMOTE_DIR}'" || true
+  rsync -avz --delete -e "ssh -i ${SYNC_KEY} -o BatchMode=yes -o StrictHostKeyChecking=no" "${SNAPSHOT_DIR}/" "hp@${PEER_HOST}:${REMOTE_DIR}/" || true
+fi

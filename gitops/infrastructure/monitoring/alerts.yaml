@@ -1,0 +1,53 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: sna-dr-alerts
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: sna.infrastructure
+      rules:
+        - alert: KubernetesNodeDown
+          expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Kubernetes node {{ $labels.node }} is NotReady"
+            description: "Node {{ $labels.node }} failed readiness probes for more than 1 minute."
+        - alert: PodCrashLooping
+          expr: rate(kube_pod_container_status_restarts_total[5m]) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash-looping"
+            description: "Container {{ $labels.container }} restarted repeatedly over the last 5 minutes."
+        - alert: HighMemoryUtilization
+          expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+          for: 3m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High memory pressure on {{ $labels.instance }}"
+            description: "Memory utilization exceeded 85% for 3 minutes."
+        - alert: CNPGClusterUnhealthy
+          expr: cnpg_collector_up == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "CloudNativePG collector unreachable in {{ $labels.namespace }}"
+            description: "PostgreSQL database metrics endpoint is unreachable."
+        - alert: VeleroBackupFailure
+          expr: increase(velero_backup_failure_total[1h]) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Velero backup failed"
+            description: "At least one Velero backup job failed in the past hour."

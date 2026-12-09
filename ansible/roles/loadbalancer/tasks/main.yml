@@ -1,0 +1,54 @@
+---
+- name: Install HAProxy and keepalived
+  ansible.builtin.apt:
+    name:
+      - haproxy
+      - keepalived
+      - socat
+    state: present
+    update_cache: true
+
+- name: Allow binding to non-local VRRP VIP
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_nonlocal_bind
+    value: "1"
+    sysctl_set: true
+    state: present
+    reload: true
+
+- name: Initialize active-site state file if missing
+  ansible.builtin.copy:
+    dest: "{{ lb_active_site_file }}"
+    content: "site-a\n"
+    mode: "0644"
+    force: false
+
+- name: Deploy HAProxy configuration
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: "haproxy -c -f %s"
+  notify: Reload haproxy
+
+- name: Deploy keepalived VRRP configuration
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
+  notify: Restart keepalived
+
+- name: Deploy deterministic failover switch helper
+  ansible.builtin.template:
+    src: failover-switch.sh.j2
+    dest: /usr/local/bin/failover-switch.sh
+    mode: "0755"
+
+- name: Ensure HAProxy and keepalived are enabled and running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - haproxy
+    - keepalived

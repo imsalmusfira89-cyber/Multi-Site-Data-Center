@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sna-backend-config
+  namespace: sna-platform
+data:
+  SITE_NAME: "site-a"
+  ACTIVE_SITE: "site-a"
+  PROMETHEUS_URL: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+  ALERTMANAGER_URL: "http://kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093"
+  LB_CONTROL_URL: "http://192.168.100.5:8404/stats"
+  SITE_A_API_URL: "https://10.10.0.10:6443"
+  SITE_B_API_URL: "https://10.20.0.10:6443"
+  K8S_IN_CLUSTER: "true"
+  LOG_LEVEL: "INFO"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sna-backend-secrets
+  namespace: sna-platform
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql+psycopg2://sna_app:sna_db_password_change_via_sops@sna-postgres-rw.database.svc.cluster.local:5432/sna_platform"
+  JWT_SECRET_KEY: "replace-with-sops-encrypted-jwt-secret-key"
+  DR_CONFIRMATION_TOKEN: "SNA-DR-CONFIRM-2026"

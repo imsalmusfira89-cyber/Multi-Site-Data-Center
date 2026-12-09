@@ -1,0 +1,5 @@
+server: "https://{{ k8s_api_vip }}:9345"
+token: "{{ rke2_cluster_token }}"
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ site_ip }}"
+node-external-ip: "{{ ansible_host }}"

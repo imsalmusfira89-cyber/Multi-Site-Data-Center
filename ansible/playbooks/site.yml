@@ -1,0 +1,12 @@
+---
+- name: Configure Site A and Site B routers with WireGuard VPN
+  import_playbook: routers.yml
+
+- name: Prepare all Kubernetes nodes with baseline OS hardening
+  import_playbook: nodes.yml
+
+- name: Bootstrap RKE2 HA clusters and kube-vip VIPs
+  import_playbook: kubernetes.yml
+
+- name: Configure HAProxy and keepalived cross-site failover tier
+  import_playbook: loadbalancer.yml

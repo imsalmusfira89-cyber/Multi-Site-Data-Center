@@ -1,0 +1,9 @@
+---
+- name: Configure Site A and Site B routers
+  hosts: routers
+  become: true
+  vars_files:
+    - ../inventory/group_vars/secrets.yml
+  roles:
+    - common
+    - routers

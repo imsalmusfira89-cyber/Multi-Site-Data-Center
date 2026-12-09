@@ -1,0 +1,46 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: database
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: sna-postgres
+  namespace: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.4
+  storage:
+    size: 10Gi
+  replica:
+    enabled: true
+    source: site-a-cluster
+  externalClusters:
+    - name: site-a-cluster
+      barmanObjectStore:
+        destinationPath: s3://cnpg-wal/site-a/
+        endpointURL: http://minio.backup-system.svc.cluster.local:9000
+        s3Credentials:
+          accessKeyId:
+            name: cnpg-s3-credentials
+            key: ACCESS_KEY_ID
+          secretAccessKey:
+            name: cnpg-s3-credentials
+            key: SECRET_ACCESS_KEY
+        wal:
+          maxParallel: 2
+  bootstrap:
+    recovery:
+      source: site-a-cluster
+  monitoring:
+    enablePodMonitor: true
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodic RKE2 etcd snapshot and cross-site sync timer
+
+[Timer]
+OnCalendar={{ etcd_snapshot_cron_schedule }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
