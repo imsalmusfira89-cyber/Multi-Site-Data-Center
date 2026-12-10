@@ -1,4 +1,4 @@
-# Copy this file to terraform.tfvars and populate your local values.
+# Copy this file to terraform.tfvars and fill in your local values.
 # Never commit terraform.tfvars to Git.
 
 winrm_host     = "127.0.0.1"
@@ -8,26 +8,23 @@ winrm_use_ntlm = false
 winrm_user     = "HP"
 winrm_password = "REPLACE_WITH_WINDOWS_PASSWORD"
 
-base_image_path = "C:\\HyperV\\base-images\\ubuntu-24.04-base.vhdx"
-vhdx_dir        = "C:\\HyperV\\vhdx"
-iso_dir         = "C:\\HyperV\\isos"
+# Keep all VM disk and ISO files outside OneDrive
+hyperv_storage_root = "C:\\HyperV"
+base_image_path     = "C:\\HyperV\\base-images\\ubuntu-24.04-base.vhdx"
+vhdx_dir            = "C:\\HyperV\\vhdx"
+iso_dir             = "C:\\HyperV\\isos"
 
 ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIReplaceWithYourActualPublicKey hp@wsl"
 default_user   = "hp"
 
-# --- Scaled-Down Preset (16-32 GB Host RAM: 7 VMs total) ---
-control_plane_count = 1
-worker_count        = 1
-router_memory_mb    = 1024
-lb_memory_mb        = 1024
-cp_memory_mb        = 2560
-worker_memory_mb    = 3584
+# 5 VMs = 5.5 GB total VM RAM (512 + 1536 + 1024 + 1536 + 1024 MB)
+router_memory_mb     = 512
+k3s_server_memory_mb = 1536
+k3s_worker_memory_mb = 1024
 
-# --- Full HA Preset (48-64 GB Host RAM: 13 VMs total) ---
-# control_plane_count = 3
-# worker_count        = 2
-# cp_memory_mb        = 3072
-# worker_memory_mb    = 4096
+# Thin differencing VHDX max sizes (8 GB router, 12 GB k3s nodes)
+router_disk_bytes = 8589934592
+node_disk_bytes   = 12884901888
 
 wan_switch_name = "Default Switch"
 wsl_distro      = "Ubuntu-24.04"

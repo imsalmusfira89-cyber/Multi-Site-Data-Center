@@ -24,11 +24,8 @@ resource "local_file" "network_config" {
     role       = each.value.role
     primary_ip = each.value.primary_ip
     primary_gw = each.value.primary_gw
-    has_mgmt   = each.value.has_mgmt
+    site_b_ip  = each.value.site_b_ip
     mgmt_ip    = each.value.mgmt_ip
-    has_wan    = each.value.has_wan
-    site_a_ip  = lookup(each.value, "site_a_ip", "")
-    site_b_ip  = lookup(each.value, "site_b_ip", "")
   })
 }
 

@@ -4,63 +4,39 @@ all:
     ansible_user: ${default_user}
     ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
   children:
-    site_a_routers:
-      hosts:
-        site-a-router:
-          ansible_host: 192.168.100.11
-          site_ip: 10.10.0.1
-    site_b_routers:
-      hosts:
-        site-b-router:
-          ansible_host: 192.168.100.12
-          site_ip: 10.20.0.1
     routers:
-      children:
-        site_a_routers:
-        site_b_routers:
-    load_balancers:
       hosts:
-        edge-lb-01:
-          ansible_host: 192.168.100.5
-          site_a_ip: 10.10.0.5
-          site_b_ip: 10.20.0.5
-    site_a_control_plane:
+        router-lb:
+          ansible_host: 192.168.100.10
+    site_a_servers:
       hosts:
-%{ for name, vm in site_a_cps ~}
-        ${name}:
-          ansible_host: ${split("/", vm.mgmt_ip)[0]}
-          site_ip: ${split("/", vm.primary_ip)[0]}
-%{ endfor ~}
+        site-a-server:
+          ansible_host: 192.168.100.111
+          site_ip: 10.10.0.11
     site_a_workers:
       hosts:
-%{ for name, vm in site_a_workers ~}
-        ${name}:
-          ansible_host: ${split("/", vm.mgmt_ip)[0]}
-          site_ip: ${split("/", vm.primary_ip)[0]}
-%{ endfor ~}
-    site_b_control_plane:
+        site-a-worker:
+          ansible_host: 192.168.100.121
+          site_ip: 10.10.0.21
+    site_b_servers:
       hosts:
-%{ for name, vm in site_b_cps ~}
-        ${name}:
-          ansible_host: ${split("/", vm.mgmt_ip)[0]}
-          site_ip: ${split("/", vm.primary_ip)[0]}
-%{ endfor ~}
+        site-b-server:
+          ansible_host: 192.168.100.211
+          site_ip: 10.20.0.11
     site_b_workers:
       hosts:
-%{ for name, vm in site_b_workers ~}
-        ${name}:
-          ansible_host: ${split("/", vm.mgmt_ip)[0]}
-          site_ip: ${split("/", vm.primary_ip)[0]}
-%{ endfor ~}
+        site-b-worker:
+          ansible_host: 192.168.100.221
+          site_ip: 10.20.0.21
     site_a:
       children:
-        site_a_control_plane:
+        site_a_servers:
         site_a_workers:
     site_b:
       children:
-        site_b_control_plane:
+        site_b_servers:
         site_b_workers:
-    k8s_clusters:
+    k3s_nodes:
       children:
         site_a:
         site_b:
