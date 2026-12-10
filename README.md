@@ -1,20 +1,32 @@
-# Virtualized Data Center and Disaster Recovery System with Automated Infrastructure Management
+# Multi-Site, Fully Automated, Highly Available Platform (v2 Simple)
 
-A multi-site, infrastructure-as-code platform running two independent **RKE2 Kubernetes** clusters across isolated **Hyper-V** virtual switches (`10.10.0.0/24` and `10.20.0.0/24`), interconnected by a **WireGuard** site-to-site VPN (`172.31.0.1 <-> 172.31.0.2`), governed by **Argo CD GitOps**, backed by **CloudNativePG**, **Velero + MinIO**, and **etcd snapshots**, fronted by an **HAProxy + keepalived** failover tier, and managed through a custom **FastAPI + React/TypeScript** Disaster Recovery dashboard.
+A clean, beginner-friendly multi-site platform running two **k3s Kubernetes** clusters across isolated **Hyper-V** virtual networks (**Site A `10.10.0.0/24`** and **Site B `10.20.0.0/24`**), fronted by one **router + HAProxy load balancer VM** (`router-lb`), and deployed or rebuilt entirely from code using **Terraform** and **Ansible**.
+
+*(Version 1 of this project is preserved on tag `v1-full` and in `archive-v1/`.)*
 
 ---
 
-## Architecture Summary
+## Architecture Diagram
 
-| Layer | Technology | Details |
-| :--- | :--- | :--- |
-| **Virtualization & IaC** | Hyper-V + Terraform (`taliesins/hyperv`) | Isolated switches (`sw-site-a`, `sw-site-b`, `sw-mgmt`), differencing VHDX disks, cloud-init seed ISOs |
-| **Networking & VPN** | Ubuntu 24.04 Routers + WireGuard + `nftables` | Site A (`10.10.0.0/24`) <-> WireGuard (`172.31.0.0/30`) <-> Site B (`10.20.0.0/24`) |
-| **Configuration Mgmt** | Ansible (from WSL2) + Ansible Vault | Roles: `common`, `routers`, `kubernetes`, `loadbalancer` + `drift_check.yml` |
-| **Kubernetes** | RKE2 + `kube-vip` | Two independent clusters: API VIPs `10.10.0.10` (Site A) and `10.20.0.10` (Site B) |
-| **GitOps & Add-ons** | Argo CD + Kustomize | MetalLB, `ingress-nginx`, `cert-manager`, Longhorn, `kube-prometheus-stack`, Loki, MinIO, Velero |
-| **Database & DR** | CloudNativePG + Velero + etcd + HAProxy/keepalived | Primary DB in Site A, standby/replica in Site B, cross-site MinIO & etcd sync, VRRP failover VIP `192.168.100.10` |
-| **Control Plane App** | FastAPI + SQLAlchemy + Alembic / React + Vite + Tailwind | JWT auth (RBAC: `admin`, `operator`, `viewer`), health/alerts/backups/DR failover, RTO/RPO charts, audit log |
+```mermaid
+flowchart TB
+  Browser["User / Browser<br/>http://192.168.100.10<br/>Stats: :8404/stats"] --> RouterLB["router-lb (512 MB, 8 GB disk)<br/>sw-mgmt: 192.168.100.10<br/>IPv4 Routing + nftables NAT + HAProxy"]
+
+  RouterLB -->|"Primary: 10.10.0.11 & .21 :30080"| SiteA
+  RouterLB -.->|"Backup: 10.20.0.11 & .21 :30080"| SiteB
+
+  subgraph SiteA["Site A — sw-site-a (10.10.0.0/24)"]
+    SA1["site-a-server (10.10.0.11)<br/>k3s server | 1.5 GB RAM | 12 GB disk"]
+    SA2["site-a-worker (10.10.0.21)<br/>k3s agent | 1 GB RAM | 12 GB disk"]
+    AppA["Deployment: web-app (2 replicas)<br/>'Served by Site A' | NodePort 30080"]
+  end
+
+  subgraph SiteB["Site B — sw-site-b (10.20.0.0/24)"]
+    SB1["site-b-server (10.20.0.11)<br/>k3s server | 1.5 GB RAM | 12 GB disk"]
+    SB2["site-b-worker (10.20.0.21)<br/>k3s agent | 1 GB RAM | 12 GB disk"]
+    AppB["Deployment: web-app (2 replicas)<br/>'Served by Site B' | NodePort 30080"]
+  end
+```
 
 ---
 
@@ -22,82 +34,90 @@ A multi-site, infrastructure-as-code platform running two independent **RKE2 Kub
 
 ```text
 platform/
-├── terraform/              # Hyper-V switches, VMs, differencing disks, cloud-init ISOs
-├── ansible/                # Inventory, Vault secrets example, roles, site & drift playbooks
-├── gitops/                 # Argo CD app-of-apps, infrastructure add-ons, per-site overlays
-├── backend/                # FastAPI REST API, Alembic migrations, RBAC, pytest suite, Dockerfile
-├── frontend/               # React + TypeScript + Tailwind + Recharts dashboard, Vitest, nginx
-├── docs/                   # Architecture diagrams, final report, test evidence template, viva Q&A
-├── .github/workflows/      # CI/CD (validate, lint, kubeconform, pytest, vitest, GHCR build)
-├── build.ps1               # Windows one-command deploy/destroy script
-└── Makefile                # WSL/Linux orchestration targets
+├── terraform/              # Hyper-V switches, thin differencing VHDXs, cloud-init ISOs, 5 VMs
+├── ansible/                # Roles: common, router_lb (routing + HAProxy), k3s + app deploy
+├── k8s/                    # Stateless nginx web-app manifests for Site A and Site B
+├── docs/
+│   ├── requirements-mapping.md
+│   └── demo-script.md
+├── build.ps1               # Build the entire platform from scratch
+├── destroy.ps1             # Destroy VMs, switches, VHDXs, and ISOs
+├── archive-v1/             # Preserved Version 1 files
+└── .github/workflows/      # CI validation for Terraform, Ansible YAML, and k8s manifests
 ```
 
 ---
 
-## Network & IP Addressing Plan
+## VM Sizing (5.5 GB Total RAM)
 
-| Segment | CIDR | Purpose |
-| :--- | :--- | :--- |
-| **Site A LAN (`sw-site-a`)** | `10.10.0.0/24` | Router `.1`, LB `.5`, API VIP `.10`, CP `.11-.13`, Workers `.21-.22`, MetalLB `.50-.69` |
-| **Site B LAN (`sw-site-b`)** | `10.20.0.0/24` | Router `.1`, LB `.5`, API VIP `.10`, CP `.11-.13`, Workers `.21-.22`, MetalLB `.50-.69` |
-| **Management (`sw-mgmt`)** | `192.168.100.0/24` | Host-reachable management & ingress VIP (`192.168.100.10`) for Windows/WSL2 access |
-| **WireGuard Tunnel (`wg0`)** | `172.31.0.0/30` | Site A Router `172.31.0.1` <-> Site B Router `172.31.0.2` |
+| VM | Role | vCPU | RAM | Max Virtual Disk | Management IP | Site IP |
+| :--- | :--- | :---: | :---: | :---: | :--- | :--- |
+| `router-lb` | Router + NAT + HAProxy | 1 | 512 MB | 8 GB (thin) | `192.168.100.10` | `10.10.0.1`, `10.20.0.1` |
+| `site-a-server` | Site A k3s control plane | 2 | 1536 MB | 12 GB (thin) | `192.168.100.111` | `10.10.0.11` |
+| `site-a-worker` | Site A k3s worker | 1 | 1024 MB | 12 GB (thin) | `192.168.100.121` | `10.10.0.21` |
+| `site-b-server` | Site B k3s control plane | 2 | 1536 MB | 12 GB (thin) | `192.168.100.211` | `10.20.0.11` |
+| `site-b-worker` | Site B k3s worker | 1 | 1024 MB | 12 GB (thin) | `192.168.100.221` | `10.20.0.21` |
+| **Total** | **5 VMs** | **7** | **5.5 GB** | **Thin differencing** | | |
 
 ---
 
-## Quick Start (Windows Host + WSL2 Ubuntu 24.04)
+## Storage (Actual Disk Usage & Cleanup)
 
-### 1. Prepare Host Storage & Base Ubuntu Cloud Image
-Keep Hyper-V `.vhdx` and `.iso` files outside OneDrive (e.g., `C:\HyperV\`):
+All Hyper-V `.vhdx` and `.iso` files are stored **outside OneDrive** (default `C:\HyperV\`, configurable in `terraform/terraform.tfvars`). Because all 5 VMs use **thin differencing disks** linked to a single shared Ubuntu 24.04 base VHDX (`8 GB` virtual limit), only changed blocks take real SSD space:
+
+| Item | Real Host Disk Usage (Estimated) |
+| :--- | :--- |
+| Shared `ubuntu-24.04-base.vhdx` | ~1.7 – 2.2 GB |
+| 5 cloud-init seed ISOs (`*-cidata.iso`) | ~2 MB |
+| `router-lb.vhdx` (differencing) | ~0.3 – 0.5 GB |
+| 2 × k3s server differencing VHDXs | ~2.4 – 3.2 GB total |
+| 2 × k3s worker differencing VHDXs | ~1.6 – 2.4 GB total |
+| **Estimated Total While Running** | **~6.0 – 8.3 GB** |
+
+### Cleaning Up Disk Space
+- Run `.\destroy.ps1` to destroy all VMs and switches **and** delete every `.vhdx` differencing disk and `*-cidata.iso` file under `vhdx_dir` and `iso_dir` (reclaims ~4.3–6.1 GB while keeping the base image for fast rebuilds).
+- Run `.\destroy.ps1 -DeleteBaseImage` to also delete `ubuntu-24.04-base.vhdx` and reclaim all ~6.0–8.3 GB.
+
+---
+
+## How to Build & Destroy
+
+### Prerequisites
+- Windows 10/11 Pro or Enterprise with **Hyper-V** and **WinRM** enabled
+- **Terraform** on Windows (`winget install HashiCorp.Terraform`)
+- **WSL2 Ubuntu 24.04** with `ansible`, `qemu-utils`, `cloud-image-utils`, `curl`, and an SSH key (`~/.ssh/id_ed25519.pub`)
+
+### Step 1 — Create Storage Folders & Base Image (Once)
+In **PowerShell**:
 ```powershell
 New-Item -ItemType Directory -Force -Path "C:\HyperV\base-images", "C:\HyperV\vhdx", "C:\HyperV\isos"
+Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
 ```
-Download Ubuntu 24.04 cloud image and convert to fixed/dynamic `.vhdx` in WSL:
+Edit `terraform\terraform.tfvars` with your Windows WinRM credentials and SSH public key.
+
+In **WSL2 Ubuntu 24.04**:
 ```bash
 bash terraform/scripts/prepare-base-image.sh /mnt/c/HyperV/base-images/ubuntu-24.04-base.vhdx
 ```
 
-### 2. Configure Variables & Secrets
-```powershell
-Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
-```
-Edit `terraform\terraform.tfvars` with your SSH public key and local Windows WinRM credentials.
-
-In WSL, create Ansible Vault secrets:
-```bash
-cp ansible/inventory/group_vars/secrets.yml.example ansible/inventory/group_vars/secrets.yml
-ansible-vault encrypt ansible/inventory/group_vars/secrets.yml
-```
-
-### 3. Deploy Everything
-Scaled-down topology (recommended for 16–32 GB RAM hosts — 1 CP + 1 Worker per site):
-```powershell
-.\build.ps1 -ScaledDown
-```
-Full HA topology (48+ GB RAM hosts — 3 CP + 2 Workers per site):
+### Step 2 — Build Everything From Code
+In **Admin PowerShell**:
 ```powershell
 .\build.ps1
 ```
+When complete, open:
+- **Live Web App**: `http://192.168.100.10` *(displays `"Served by Site A"`)*
+- **HAProxy Built-in Stats Page**: `http://192.168.100.10:8404/stats`
 
-### 4. Local App Development & Tests
-Backend (`pytest`):
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-pytest -v
-```
-Frontend (`vitest` + `vite build`):
-```bash
-cd frontend
-npm install
-npm test -- --run
-npm run build
-```
-
-### 5. Destroy & Rebuild Test
+### Step 3 — Destroy Everything
 ```powershell
-.\build.ps1 -Destroy
-.\build.ps1 -ScaledDown
+.\destroy.ps1
 ```
+
+---
+
+## Failover Demo Overview (See `docs/demo-script.md` for Full Steps)
+1. Browse to `http://192.168.100.10` -> shows **"Served by Site A"**; `:8404/stats` shows Site A green and Site B backup green.
+2. Delete one pod on Site A -> `web-app` keeps running (`2` replicas, readiness/liveness probes).
+3. Power off Site A VMs (`Stop-VM site-a-*`) -> HAProxy detects health check failure in ~4 seconds and routes traffic automatically to **"Served by Site B"**.
+4. Run `.\destroy.ps1` followed by `.\build.ps1` to prove the entire platform rebuilds cleanly from code.

@@ -1,18 +1,14 @@
-name: SNA Platform CI/CD
+name: SNA Platform v2 CI
 
 on:
   push:
-    branches: [main]
+    branches: [simple-version, main]
   pull_request:
-    branches: [main]
-
-permissions:
-  contents: read
-  packages: write
+    branches: [simple-version, main]
 
 jobs:
-  validate-iac:
-    name: Terraform, Ansible & K8s Manifests
+  validate:
+    name: Validate Terraform, Ansible & Kubernetes YAML
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,85 +17,17 @@ jobs:
         with:
           terraform_version: "1.9.8"
 
-      - name: Terraform Validate
+      - name: Terraform Format & Validate
         working-directory: terraform
         run: |
+          terraform fmt -check -recursive
           terraform init -backend=false
           terraform validate
 
-      - name: Install Lint Tools & Kubeconform
+      - name: Validate Ansible & Kubernetes YAML
         run: |
-          pip install --quiet yamllint ansible-lint
+          pip install --quiet yamllint
+          yamllint -d "{extends: default, rules: {line-length: disable, document-start: disable}}" ansible/ k8s/ .github/
           curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
           sudo mv kubeconform /usr/local/bin/kubeconform
-
-      - name: Lint Ansible & YAML
-        run: |
-          cp ansible/inventory/group_vars/secrets.yml.example ansible/inventory/group_vars/secrets.yml
-          yamllint -c .yamllint.yml ansible/
-          ansible-lint ansible/playbooks/site.yml
-          rm -f ansible/inventory/group_vars/secrets.yml
-
-      - name: Validate Kubernetes & Kustomize Manifests
-        run: |
-          kubectl kustomize gitops/clusters/site-a | kubeconform -strict -ignore-missing-schemas -summary
-          kubectl kustomize gitops/clusters/site-b | kubeconform -strict -ignore-missing-schemas -summary
-
-  test-backend:
-    name: Backend Unit Tests (pytest)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: pytest -v
-
-  test-frontend:
-    name: Frontend Tests & Build (Vitest)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: npm install
-      - run: npm test -- --run
-      - run: npm run build
-
-  build-and-push:
-    name: Build & Push Container Images to GHCR
-    needs: [validate-iac, test-backend, test-frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: backend
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/sna-backend:latest
-            ghcr.io/${{ github.repository_owner }}/sna-backend:${{ github.sha }}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: frontend
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/sna-frontend:latest
-            ghcr.io/${{ github.repository_owner }}/sna-frontend:${{ github.sha }}
+          kubeconform -strict -summary k8s/site-a-app.yaml k8s/site-b-app.yaml
