@@ -1,0 +1,39 @@
+global
+    log /dev/log local0
+    chroot /var/lib/haproxy
+    user haproxy
+    group haproxy
+    daemon
+
+defaults
+    log     global
+    mode    http
+    option  httplog
+    option  dontlognull
+    timeout connect 3s
+    timeout client  30s
+    timeout server  30s
+    retries 2
+
+# Built-in HAProxy monitoring dashboard: http://192.168.100.10:8404/stats
+listen stats
+    bind *:8404
+    mode http
+    stats enable
+    stats uri /stats
+    stats refresh 3s
+
+# Main application entry point: http://192.168.100.10
+frontend web_frontend
+    bind *:80
+    default_backend web_sites
+
+# Site A nodes are primary; Site B nodes automatically take over if Site A fails
+backend web_sites
+    balance roundrobin
+    option httpchk GET /healthz
+    http-check expect status 200
+    server site-a-server 10.10.0.11:30080 check inter 2s fall 2 rise 2
+    server site-a-worker 10.10.0.21:30080 check inter 2s fall 2 rise 2
+    server site-b-server 10.20.0.11:30080 check inter 2s fall 2 rise 2 backup
+    server site-b-worker 10.20.0.21:30080 check inter 2s fall 2 rise 2 backup

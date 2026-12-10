@@ -1,0 +1,43 @@
+---
+- name: Install HAProxy and nftables on router-lb
+  ansible.builtin.apt:
+    name:
+      - haproxy
+      - nftables
+    state: present
+    update_cache: true
+
+- name: Enable IPv4 forwarding on router-lb
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_set: true
+    state: present
+    reload: true
+
+- name: Deploy nftables routing and NAT rules
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0644"
+  notify: Reload nftables
+
+- name: Ensure nftables service is enabled and started
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Deploy HAProxy load balancer and built-in stats config
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+    validate: "haproxy -c -f %s"
+  notify: Reload haproxy
+
+- name: Ensure HAProxy service is enabled and started
+  ansible.builtin.systemd:
+    name: haproxy
+    enabled: true
+    state: started

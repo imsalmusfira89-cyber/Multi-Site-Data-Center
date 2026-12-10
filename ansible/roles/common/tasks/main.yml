@@ -4,20 +4,12 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Install baseline administration and storage packages
+- name: Install minimal baseline packages
   ansible.builtin.apt:
     name:
       - curl
-      - wget
-      - jq
-      - chrony
-      - open-iscsi
-      - nfs-common
-      - apt-transport-https
       - ca-certificates
-      - gnupg
-      - rsync
-      - ufw
+      - chrony
     state: present
 
 - name: Disable swap immediately if active
@@ -25,49 +17,44 @@
   when: ansible_swaptotal_mb | default(0) | int > 0
   changed_when: true
 
-- name: Remove swap entries from /etc/fstab
+- name: Disable swap permanently in /etc/fstab
   ansible.builtin.replace:
     path: /etc/fstab
     regexp: '^([^#].*\sswap\s.*)$'
     replace: '# \1'
 
-- name: Ensure required kernel modules are loaded at boot
+- name: Ensure overlay and br_netfilter load at boot
   ansible.builtin.copy:
     dest: /etc/modules-load.d/99-kubernetes.conf
     mode: "0644"
     content: |
       overlay
       br_netfilter
-      iscsi_tcp
 
-- name: Load overlay and br_netfilter kernel modules immediately
+- name: Load overlay and br_netfilter modules now
   community.general.modprobe:
     name: "{{ item }}"
     state: present
   loop:
     - overlay
     - br_netfilter
-    - iscsi_tcp
 
-- name: Apply Kubernetes and network sysctl parameters
+- name: Apply IP forwarding and bridge sysctl settings
   ansible.builtin.template:
     src: 99-kubernetes.conf.j2
     dest: /etc/sysctl.d/99-kubernetes.conf
     mode: "0644"
   notify: Reload sysctl
 
-- name: Configure chrony NTP synchronization
+- name: Configure chrony time synchronization
   ansible.builtin.template:
     src: chrony.conf.j2
     dest: /etc/chrony/chrony.conf
     mode: "0644"
   notify: Restart chrony
 
-- name: Ensure chrony and iscsid services are enabled and running
+- name: Ensure chrony service is running
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: chrony
     enabled: true
     state: started
-  loop:
-    - chrony
-    - iscsid

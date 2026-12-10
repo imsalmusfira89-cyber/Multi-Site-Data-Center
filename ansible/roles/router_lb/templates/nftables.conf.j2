@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+flush ruleset
+
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ip protocol icmp accept
+    tcp dport 22 accept
+    tcp dport { 80, 8404 } accept
+    iifname { "eth0", "eth1", "eth2" } accept
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+    ct state established,related accept
+    # Allow Site A <-> Site B routing and outbound WAN access for both sites
+    iifname { "eth0", "eth1" } oifname "eth3" accept
+    iifname "eth0" oifname "eth1" accept
+    iifname "eth1" oifname "eth0" accept
+  }
+
+  chain output {
+    type filter hook output priority 0; policy accept;
+  }
+}
+
+table ip nat {
+  chain postrouting {
+    type nat hook postrouting priority 100; policy accept;
+    # Masquerade outbound traffic from Site A and Site B through WAN interface (eth3)
+    oifname "eth3" masquerade
+  }
+}

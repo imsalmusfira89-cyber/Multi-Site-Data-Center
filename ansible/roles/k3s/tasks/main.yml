@@ -1,0 +1,65 @@
+---
+- name: Install k3s server on Site A and Site B control-plane nodes
+  when: inventory_hostname in (groups['site_a_servers'] + groups['site_b_servers'])
+  block:
+    - name: Install k3s server binary and systemd service
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -sfL https://get.k3s.io | \
+          INSTALL_K3S_VERSION="{{ k3s_version }}" \
+          K3S_TOKEN="{{ k3s_token }}" \
+          INSTALL_K3S_EXEC="server --node-ip={{ site_ip }} --advertise-address={{ site_ip }} --tls-san={{ ansible_host }} --tls-san={{ site_ip }} --cluster-cidr={{ cluster_cidr }} --service-cidr={{ service_cidr }} --disable=traefik --write-kubeconfig-mode=644" \
+          sh -
+      args:
+        creates: /usr/local/bin/k3s
+        executable: /bin/bash
+
+    - name: Wait for k3s server API port 6443
+      ansible.builtin.wait_for:
+        host: "{{ site_ip }}"
+        port: 6443
+        timeout: 180
+
+    - name: Ensure local kubeconfig directory exists on WSL controller
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../.kube"
+        state: directory
+        mode: "0755"
+
+    - name: Fetch k3s kubeconfig to WSL controller
+      ansible.builtin.fetch:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ playbook_dir }}/../.kube/config-{{ site_name }}.yaml"
+        flat: true
+
+    - name: Update kubeconfig server IP to management address for WSL kubectl
+      delegate_to: localhost
+      become: false
+      ansible.builtin.replace:
+        path: "{{ playbook_dir }}/../.kube/config-{{ site_name }}.yaml"
+        regexp: 'https://127\.0\.0\.1:6443'
+        replace: "https://{{ ansible_host }}:6443"
+
+- name: Install k3s agent on Site A and Site B worker nodes
+  when: inventory_hostname in (groups['site_a_workers'] + groups['site_b_workers'])
+  block:
+    - name: Wait for site k3s server port 6443 before joining
+      ansible.builtin.wait_for:
+        host: "{{ k3s_server_ip }}"
+        port: 6443
+        timeout: 180
+
+    - name: Install k3s agent and join cluster
+      ansible.builtin.shell: |
+        set -euo pipefail
+        curl -sfL https://get.k3s.io | \
+          INSTALL_K3S_VERSION="{{ k3s_version }}" \
+          K3S_URL="https://{{ k3s_server_ip }}:6443" \
+          K3S_TOKEN="{{ k3s_token }}" \
+          INSTALL_K3S_EXEC="--node-ip={{ site_ip }}" \
+          sh -
+      args:
+        creates: /usr/local/bin/k3s-agent-uninstall.sh
+        executable: /bin/bash
